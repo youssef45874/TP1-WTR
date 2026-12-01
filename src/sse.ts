@@ -15,12 +15,18 @@ export function addClient(res: Response, orderId: number | null) {
     Connection: "keep-alive",
   });
   res.flushHeaders();
+  res.write("retry: 5000\n\n");
+
+  const ping = setInterval(() => {
+    res.write(": ping\n\n");
+  }, 15_000);
 
   const client: Client = { res, orderId };
   clients.add(client);
   console.log(`Abonné ajouté (${clients.size} connectés)`);
 
   res.on("close", () => {
+    clearInterval(ping);
     clients.delete(client);
     console.log(`Abonné parti (${clients.size} connectés)`);
   });

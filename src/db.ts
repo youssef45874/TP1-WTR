@@ -4,14 +4,15 @@ import type { User, Product, Order } from "./types.js";
 const db = new JsonDB(new Config("data/db", true, true, "/"));
 
 const defaultUsers: User[] = [
-  { id: 1, name: "Léa Martin", username: "lea", email: "lea.martin@mail.fr" },
-  { id: 2, name: "Karim Haddad", username: "karim", email: "karim.haddad@mail.fr" },
+  { id: 1, name: "Jean Dupont", username: "jdupont", email: "jean.dupont@exemple.fr" },
+  { id: 2, name: "Marie Durand", username: "mdurand", email: "marie.durand@exemple.fr" },
 ];
 
 const defaultProducts: Product[] = [
-  { id: 1, name: "Casque audio", stock: 8 },
-  { id: 2, name: "Clé USB 64 Go", stock: 15 },
-  { id: 3, name: "Webcam HD", stock: 3 },
+  { id: 1, name: "Casque", stock: 5 },
+  { id: 2, name: "Écran", stock: 2 },
+  { id: 3, name: "Souris", stock: 10 },
+  { id: 4, name: "Clavier", stock: 8 },
 ];
 
 export async function initDb() {
