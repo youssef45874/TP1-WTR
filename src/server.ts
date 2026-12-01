@@ -7,6 +7,7 @@ import {
   saveProducts,
   saveOrders,
 } from "./db.js";
+import { addClient, sendEvent } from "./sse.js";
 import type { Order, Status } from "./types.js";
 
 const app = express();
@@ -20,6 +21,33 @@ function nextStatus(status: Status): Status | null {
   if (status === "shipped") return "delivered";
   return null;
 }
+
+function scheduleDelivery(orderId: number) {
+  setTimeout(async () => {
+    const orders = await getOrders();
+    const order = orders.find((o) => o.id === orderId);
+    if (!order || order.status !== "shipped") return;
+
+    order.status = "delivered";
+    await saveOrders(orders);
+    sendEvent("order-status", order, order.id);
+  }, 20_000);
+}
+
+app.get("/stream", (_req, res) => {
+  addClient(res, null);
+});
+
+app.get("/orders/:id/stream", async (req, res) => {
+  const orders = await getOrders();
+  const order = orders.find((o) => o.id === Number(req.params.id));
+
+  if (!order) {
+    res.status(404).json({ error: "Commande introuvable" });
+    return;
+  }
+  addClient(res, order.id);
+});
 
 app.get("/users", async (_req, res) => {
   res.json(await getUsers());
@@ -94,6 +122,9 @@ app.post("/orders", async (req, res) => {
   orders.push(order);
   await saveOrders(orders);
 
+  sendEvent("order-created", order, order.id);
+  sendEvent("stock-updated", { productId: product.id, stock: product.stock });
+
   res.status(201).json(order);
 });
 
@@ -119,6 +150,9 @@ app.patch("/orders/:id/status", async (req, res) => {
 
   order.status = status;
   await saveOrders(orders);
+
+  sendEvent("order-status", order, order.id);
+  if (status === "shipped") scheduleDelivery(order.id);
 
   res.json(order);
 });
@@ -150,11 +184,19 @@ app.patch("/orders/:id/cancel", async (req, res) => {
   order.status = "cancelled";
   await saveOrders(orders);
 
+  sendEvent("order-cancelled", order, order.id);
+  sendEvent("stock-updated", { productId: product.id, stock: product.stock });
+
   res.json(order);
 });
 
 const PORT = Number(process.env.PORT) || 3000;
 
-initDb().then(() => {
+initDb().then(async () => {
+  const orders = await getOrders();
+  for (const order of orders) {
+    if (order.status === "shipped") scheduleDelivery(order.id);
+  }
+
   app.listen(PORT, () => console.log(`http://localhost:${PORT}`));
 });
