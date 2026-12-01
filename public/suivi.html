@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Suivi de commande</title>
+  <style>
+    body { font-family: sans-serif; max-width: 600px; margin: 30px auto; padding: 0 15px; }
+    #status { font-size: 1.6em; font-weight: bold; }
+    .preparing { color: #e67e22; }
+    .shipped { color: #2980b9; }
+    .delivered { color: #27ae60; }
+    .cancelled { color: #c0392b; }
+    #connection { color: #888; font-size: 0.9em; }
+  </style>
+</head>
+<body>
+  <h1>Suivi de commande</h1>
+
+  <p id="order"></p>
+  <p id="status"></p>
+  <p id="updated"></p>
+  <p id="connection"></p>
+
+  <a href="/">Retour à la boutique</a>
+
+  <script>
+    const labels = {
+      preparing: "En préparation",
+      shipped: "Expédiée",
+      delivered: "Livrée",
+      cancelled: "Annulée",
+    };
+
+    const id = new URLSearchParams(location.search).get("id");
+
+    function showStatus(order) {
+      const status = document.querySelector("#status");
+      status.textContent = labels[order.status];
+      status.className = order.status;
+      document.querySelector("#updated").textContent =
+        "Mis à jour à " + new Date().toLocaleTimeString("fr-FR");
+    }
+
+    async function start() {
+      const res = await fetch(`/orders/${id}`);
+      if (!res.ok) {
+        document.querySelector("#order").textContent = "Commande introuvable";
+        return;
+      }
+
+      const order = await res.json();
+      const products = await fetch("/products").then((res) => res.json());
+      const product = products.find((p) => p.id === order.productId);
+
+      document.querySelector("#order").textContent =
+        `Commande n°${order.id} : ${order.quantity} x ${product.name}`;
+      showStatus(order);
+
+      const source = new EventSource(`/orders/${id}/stream`);
+
+      source.addEventListener("order-status", (e) => showStatus(JSON.parse(e.data)));
+      source.addEventListener("order-cancelled", (e) => showStatus(JSON.parse(e.data)));
+
+      source.onopen = () => {
+        document.querySelector("#connection").textContent = "Connecté au suivi en direct";
+      };
+      source.onerror = () => {
+        document.querySelector("#connection").textContent = "Connexion perdue, reconnexion...";
+      };
+    }
+
+    start();
+  </script>
+</body>
+</html>

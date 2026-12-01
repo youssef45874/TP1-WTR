@@ -3,8 +3,153 @@
 <head>
   <meta charset="UTF-8">
   <title>Boutique - commandes</title>
+  <style>
+    body { font-family: sans-serif; max-width: 850px; margin: 30px auto; padding: 0 15px; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; }
+    form { display: flex; gap: 8px; }
+    .error { color: #c0392b; }
+  </style>
 </head>
 <body>
   <h1>Boutique</h1>
+
+  <h2>Stock</h2>
+  <ul id="products"></ul>
+
+  <h2>Nouvelle commande</h2>
+  <form id="order-form">
+    <select id="user"></select>
+    <select id="product"></select>
+    <input id="quantity" type="number" min="1" value="1">
+    <button>Commander</button>
+  </form>
+  <p id="error" class="error"></p>
+
+  <h2>Commandes</h2>
+  <table>
+    <thead>
+      <tr><th>N°</th><th>Client</th><th>Produit</th><th>Quantité</th><th>Statut</th><th>Actions</th></tr>
+    </thead>
+    <tbody id="orders"></tbody>
+  </table>
+
+  <script>
+    const labels = {
+      preparing: "En préparation",
+      shipped: "Expédiée",
+      delivered: "Livrée",
+      cancelled: "Annulée",
+    };
+
+    let users = [];
+    let products = [];
+    let orders = [];
+
+    function renderProducts() {
+      document.querySelector("#products").innerHTML = products
+        .map((p) => `<li>${p.name} : ${p.stock} en stock</li>`)
+        .join("");
+    }
+
+    function renderOrders() {
+      document.querySelector("#orders").innerHTML = orders
+        .map((o) => {
+          const user = users.find((u) => u.id === o.userId);
+          const product = products.find((p) => p.id === o.productId);
+
+          let actions = "";
+          if (o.status === "preparing") {
+            actions = `<button onclick="changeStatus(${o.id}, 'shipped')">Expédier</button>
+              <button onclick="cancelOrder(${o.id})">Annuler</button>`;
+          } else if (o.status === "shipped") {
+            actions = `<button onclick="changeStatus(${o.id}, 'delivered')">Livrer</button>`;
+          }
+
+          return `<tr>
+            <td>${o.id}</td>
+            <td>${user.name}</td>
+            <td>${product.name}</td>
+            <td>${o.quantity}</td>
+            <td>${labels[o.status]}</td>
+            <td>${actions} <a href="/suivi.html?id=${o.id}" target="_blank">Suivre</a></td>
+          </tr>`;
+        })
+        .join("");
+    }
+
+    function updateOrder(order) {
+      const index = orders.findIndex((o) => o.id === order.id);
+      if (index === -1) orders.push(order);
+      else orders[index] = order;
+      renderOrders();
+    }
+
+    async function showError(res) {
+      const body = await res.json();
+      document.querySelector("#error").textContent = body.error;
+    }
+
+    async function changeStatus(id, status) {
+      const res = await fetch(`/orders/${id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) showError(res);
+    }
+
+    async function cancelOrder(id) {
+      const res = await fetch(`/orders/${id}/cancel`, { method: "PATCH" });
+      if (!res.ok) showError(res);
+    }
+
+    document.querySelector("#order-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      document.querySelector("#error").textContent = "";
+
+      const res = await fetch("/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: Number(document.querySelector("#user").value),
+          productId: Number(document.querySelector("#product").value),
+          quantity: Number(document.querySelector("#quantity").value),
+        }),
+      });
+      if (!res.ok) showError(res);
+    });
+
+    async function start() {
+      users = await fetch("/users").then((res) => res.json());
+      products = await fetch("/products").then((res) => res.json());
+      orders = await fetch("/orders").then((res) => res.json());
+
+      document.querySelector("#user").innerHTML = users
+        .map((u) => `<option value="${u.id}">${u.name}</option>`)
+        .join("");
+      document.querySelector("#product").innerHTML = products
+        .map((p) => `<option value="${p.id}">${p.name}</option>`)
+        .join("");
+
+      renderProducts();
+      renderOrders();
+
+      const source = new EventSource("/stream");
+
+      source.addEventListener("order-created", (e) => updateOrder(JSON.parse(e.data)));
+      source.addEventListener("order-status", (e) => updateOrder(JSON.parse(e.data)));
+      source.addEventListener("order-cancelled", (e) => updateOrder(JSON.parse(e.data)));
+
+      source.addEventListener("stock-updated", (e) => {
+        const { productId, stock } = JSON.parse(e.data);
+        const product = products.find((p) => p.id === productId);
+        product.stock = stock;
+        renderProducts();
+      });
+    }
+
+    start();
+  </script>
 </body>
 </html>
